@@ -1,0 +1,67 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Todo board</title>
+<style>
+:root{--ink:#1B1B2F;--accent:#892CA0;--tint:#F6F1FA;--line:#E4DDEC;--mute:#6B6B85;--ok:#1a7f4b}
+*{box-sizing:border-box}body{margin:0;font:17px/1.5 Inter,system-ui,sans-serif;color:var(--ink);background:#fff}
+main{max-width:1100px;margin:40px auto;padding:0 24px;display:grid;grid-template-columns:1fr 380px;gap:48px}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+h1{margin:0 0 20px;font-size:32px}h2{margin:0 0 16px;font-size:14px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+form{display:flex;gap:10px}input[type=text]{flex:1;padding:10px 14px;border:1px solid var(--line);border-radius:10px;font:inherit}
+button{border:0;border-radius:10px;padding:10px 16px;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
+.soft{background:var(--tint);color:var(--accent)}
+ul{list-style:none;padding:0;margin:20px 0}li{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--line)}
+li span{flex:1}li.done span{text-decoration:line-through;color:var(--mute)}li button{background:var(--tint);color:#b42318;padding:4px 10px}
+.last{margin-top:16px;padding:14px 18px;background:var(--tint);border-radius:12px;font-size:18px}
+.hint{color:var(--mute);font-size:15px}
+.arch{display:flex;flex-direction:column;align-items:center;gap:6px}.arrow{color:var(--mute);font-size:20px;line-height:1}
+.node{width:100%;border:2px solid var(--line);border-radius:14px;padding:10px 16px;display:flex;flex-direction:column;position:relative;transition:.3s}
+.node b{font-size:18px}.node small{color:var(--mute);font-size:14px}
+.node::after{content:"";position:absolute;right:14px;top:14px;width:12px;height:12px;border-radius:50%;background:#c9c3d1}
+.node.ok::after{background:var(--ok)}
+.node.hit{border-color:var(--accent);background:var(--tint);box-shadow:0 0 0 4px #892CA033}
+.node.dashed{border-style:dashed}.node.dashed.ok{border-style:solid}
+.row{display:flex;gap:10px;width:100%}.row .node{flex:1}
+</style></head><body><main>
+<section>
+<h1>Todo board</h1>
+<form id="f"><input type="text" id="t" placeholder="What needs doing?" required><button>Add</button></form>
+<ul id="list"></ul>
+<button class="soft" id="reload" type="button">Reload list</button>
+<div class="last" id="last">Loading...</div>
+<p class="hint">Add, check or delete a task: the list is read from the database. Press Reload within 10 seconds: it comes from Redis, which is faster.</p>
+</section>
+<aside><h2>Live architecture</h2><div class="arch">
+<div class="node" id="n-web"><b>web</b><small>nginx</small></div><div class="arrow">&#8595;</div>
+<div class="node" id="n-api"><b>api</b><small>FastAPI &middot; container <span id="host">...</span></small></div><div class="arrow">&#8595;</div>
+<div class="row"><div class="node" id="n-cache"><b>cache</b><small>Redis</small></div><div class="node" id="n-db"><b>db</b><small>PostgreSQL</small></div></div>
+<div class="arrow">&nbsp;</div>
+<div class="node dashed" id="n-stats"><b>stats</b><small id="stats-text">not deployed yet</small></div>
+</div></aside>
+</main><script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const j=(u,o)=>fetch('/api'+u,o).then(r=>r.json());
+const setOk=(id,v)=>$('#'+id).classList.toggle('ok',!!v);
+function flash(ids){ids.forEach(id=>{const n=$('#'+id);n.classList.add('hit');setTimeout(()=>n.classList.remove('hit'),1600)})}
+async function load(){
+ const d=await j('/todos');
+ $('#list').innerHTML=d.items.map(i=>`<li class="${i.done?'done':''}"><input type="checkbox" ${i.done?'checked':''} data-t="${i.id}"><span>${esc(i.title)}</span><button data-d="${i.id}">Delete</button></li>`).join('');
+ const c=d.source==='cache';
+ $('#last').innerHTML=`Answered by <b>${c?'Redis cache':'PostgreSQL database'}</b> in ${d.ms} ms`;
+ flash(['n-web','n-api',c?'n-cache':'n-db']);
+}
+async function health(){
+ try{const h=await j('/health');
+  setOk('n-web',1);setOk('n-api',1);setOk('n-db',h.db);setOk('n-cache',h.cache);setOk('n-stats',h.stats.available);
+  $('#host').textContent=h.host;
+  $('#stats-text').textContent=h.stats.available?`${h.stats.total} todos · ${h.stats.done} done · ${h.stats.pending} pending`:'not deployed yet';
+ }catch{['n-web','n-api','n-db','n-cache','n-stats'].forEach(id=>setOk(id,0))}
+}
+$('#f').addEventListener('submit',async e=>{e.preventDefault();
+ await j('/todos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:$('#t').value})});$('#t').value='';load();health()});
+$('#list').addEventListener('click',async e=>{
+ const t=e.target.dataset.t,d=e.target.dataset.d;
+ if(t)await j(`/todos/${t}/toggle`,{method:'POST'});if(d)await j(`/todos/${d}`,{method:'DELETE'});if(t||d){load();health()}});
+$('#reload').addEventListener('click',load);
+load();health();setInterval(health,3000);
+</script></body></html>

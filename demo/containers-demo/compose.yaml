@@ -1,0 +1,23 @@
+services:
+  web:
+    build: ./web
+    ports: ["8080:80"]
+    depends_on: [api]
+    restart: on-failure
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: postgresql://app:app@db:5432/app
+      REDIS_HOST: cache
+    depends_on: [db, cache]
+  db:
+    image: docker.io/library/postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    volumes: ["dbdata:/var/lib/postgresql/data"]
+  cache:
+    image: docker.io/library/redis:7-alpine
+volumes:
+  dbdata:
