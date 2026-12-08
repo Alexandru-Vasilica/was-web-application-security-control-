@@ -21,3 +21,6 @@ services:
     image: docker.io/library/redis:7-alpine
 volumes:
   dbdata:
+networks:
+  default:
+    name: todo
